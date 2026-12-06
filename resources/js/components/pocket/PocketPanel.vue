@@ -406,9 +406,17 @@ function sessionLabel(session) {
   return session.is_author ? 'Suivre la session' : 'Voir la classe';
 }
 
+function teacherParcoursRoute(division, courseId) {
+  return {
+    name: 'DivisionDetails',
+    params: { id: division.id },
+    query: { tab: 'parcours', course: String(courseId) },
+  };
+}
+
 function jumpRoute(division, jump) {
   if (isTeacher.value) {
-    return { name: 'CourseDetails', params: { id: division.id, courseId: jump.course_id } };
+    return teacherParcoursRoute(division, jump.course_id);
   }
   return { name: 'JumpAttempt', params: { jumpId: jump.id } };
 }
@@ -499,7 +507,7 @@ function toggle(id) {
 
 function openRecap(division, jump) {
   if (isTeacher.value) {
-    router.push({ name: 'CourseDetails', params: { id: division.id, courseId: jump.course_id } });
+    router.push(teacherParcoursRoute(division, jump.course_id));
     return;
   }
   jumpModal.attemptId = jump.attempt_id;
@@ -510,7 +518,7 @@ function openRecap(division, jump) {
 
 function openFresh(division, grade) {
   if (isTeacher.value) {
-    router.push({ name: 'CourseDetails', params: { id: division.id, courseId: grade.course_id } });
+    router.push(teacherParcoursRoute(division, grade.course_id));
     return;
   }
   jumpModal.attemptId = grade.attempt_id;

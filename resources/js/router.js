@@ -14,7 +14,6 @@ import MySessionsView from "./components/views/my-sessions-view.vue";
 import MyAttemptsView from "./components/views/my-attempts-view.vue";
 import MyDivisionsView from "./components/views/my-divisions-view.vue";
 import DivisionDetailsView from "./components/views/division-details-view.vue";
-import CourseDetailsView from "./components/views/course-details-view.vue";
 import JumpAttemptView from "./components/views/jump-attempt-view.vue";
 import JumpResultsView from "./components/views/jump-results-view.vue";
 import PaperView from "./components/views/paper-view.vue";
@@ -111,9 +110,12 @@ const routes = [
     },
     {
         path: "/my/divisions/:id/courses/:courseId",
-        name: "CourseDetails",
-        component: CourseDetailsView,
-        meta: { requiresAuth: true }
+        redirect: (to) => ({
+            name: "DivisionDetails",
+            params: { id: to.params.id },
+            query: { tab: "parcours", course: String(to.params.courseId) },
+        }),
+        meta: { requiresAuth: true },
     },
     {
         path: "/parcours/jump/:jumpId/attempt/:attemptId?",

@@ -379,6 +379,28 @@
               Questions suggérées
             </button>
             <button
+              v-if="selectedCourseData?.course && !selectedCourseData.course.archived && selectedCourseData.jumps?.length"
+              @click.stop="openArchiveCourseConfirm"
+              class="flex items-center gap-1 px-3 py-2.5 text-sm border border-border text-text-muted rounded-xl hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors cursor-pointer"
+            >
+              Archiver
+            </button>
+            <button
+              v-if="selectedCourseData?.course?.archived"
+              @click.stop="handleUnarchiveCourse"
+              :disabled="courseStore.isLoading"
+              class="flex items-center gap-1 px-3 py-2.5 text-sm border border-success text-success rounded-xl hover:bg-success/10 transition-colors cursor-pointer disabled:opacity-50"
+            >
+              Activer
+            </button>
+            <button
+              v-if="selectedCourseData && !selectedCourseData.jumps?.length"
+              @click.stop="openDeleteCourseConfirm"
+              class="flex items-center gap-1 px-3 py-2.5 text-sm bg-error/10 text-error border border-error/30 rounded-xl hover:bg-error/20 transition-colors cursor-pointer"
+            >
+              Supprimer
+            </button>
+            <button
               @click.stop="showNewCourseModal = true"
               class="flex items-center gap-1 px-3 py-2.5 text-sm rounded-xl transition-colors cursor-pointer"
               :class="courseStore.courses.length
@@ -1094,6 +1116,40 @@
       </div>
     </div>
 
+    <!-- Archive Course Confirm -->
+    <div
+      v-if="showArchiveCourseConfirm"
+      class="fixed inset-0 z-50 bg-black/50 flex items-center justify-center"
+      @click.self="showArchiveCourseConfirm = false"
+    >
+      <div class="bg-surface dark:bg-gray-900 rounded-2xl p-6 max-w-sm w-full mx-4 shadow-xl">
+        <h3 class="text-lg font-bold text-text-main dark:text-surface mb-2">Archiver ce parcours ?</h3>
+        <p class="text-sm text-text-muted mb-4">Le parcours ne sera plus accessible aux élèves. Vous pourrez le réactiver à tout moment.</p>
+        <p v-if="courseStore.error" class="text-sm text-error mb-4">{{ courseStore.error }}</p>
+        <div class="flex gap-3">
+          <button @click="showArchiveCourseConfirm = false" class="flex-1 px-4 py-2 rounded-lg bg-gray-100 dark:bg-gray-800 text-text-main dark:text-surface cursor-pointer">Annuler</button>
+          <button @click="handleArchiveCourse" :disabled="courseStore.isLoading" class="flex-1 px-4 py-2 rounded-lg bg-primary hover:bg-primary-hover text-surface font-medium cursor-pointer disabled:opacity-50">Archiver</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Delete Course Confirm -->
+    <div
+      v-if="showDeleteCourseConfirm"
+      class="fixed inset-0 z-50 bg-black/50 flex items-center justify-center"
+      @click.self="showDeleteCourseConfirm = false"
+    >
+      <div class="bg-surface dark:bg-gray-900 rounded-2xl p-6 max-w-sm w-full mx-4 shadow-xl">
+        <h3 class="text-lg font-bold text-text-main dark:text-surface mb-2">Supprimer ce parcours ?</h3>
+        <p class="text-sm text-text-muted mb-4">Cette action est irréversible. Un parcours avec des sauts ne peut pas être supprimé.</p>
+        <p v-if="courseStore.error" class="text-sm text-error mb-4">{{ courseStore.error }}</p>
+        <div class="flex gap-3">
+          <button @click="showDeleteCourseConfirm = false" class="flex-1 px-4 py-2 rounded-lg bg-gray-100 dark:bg-gray-800 text-text-main dark:text-surface cursor-pointer">Annuler</button>
+          <button @click="handleDeleteCourse" :disabled="courseStore.isLoading" class="flex-1 px-4 py-2 rounded-lg bg-error hover:bg-error/80 text-white font-medium cursor-pointer disabled:opacity-50">Supprimer</button>
+        </div>
+      </div>
+    </div>
+
     <!-- Archive Confirmation Modal -->
     <div
       v-if="showArchiveConfirm"
@@ -1760,6 +1816,8 @@ const showEditExpiryModal = ref(false);
 const editingJump = ref(null);
 const editExpiryValue = ref('');
 const showDeleteJumpConfirm = ref(false);
+const showArchiveCourseConfirm = ref(false);
+const showDeleteCourseConfirm = ref(false);
 const deletingJump = ref(null);
 const showJumpObservationModal = ref(false);
 const observingJumpId = ref(null);
@@ -1837,19 +1895,27 @@ onMounted(async () => {
   }
   await courseStore.fetchCourses(divisionId.value);
 
-  // Init selectedCourseId to the course with the latest jump
-  if (isTeacher.value && courseStore.courses.length) {
-    let bestCourseId = courseStore.courses[0].id;
-    let bestJumpId = -1;
-    for (const course of courseStore.courses) {
-      for (const jump of course.jumps ?? []) {
-        if (jump.id > bestJumpId) {
-          bestJumpId = jump.id;
-          bestCourseId = course.id;
-        }
+  if (isTeacher.value) {
+    const pinnedCourse = courseStore.courses.find((course) => course.id === Number(route.query.course));
+    if (pinnedCourse) {
+      selectedCourseId.value = pinnedCourse.id;
+      switchTab('parcours');
+    } else if (courseStore.courses.length) {
+      const activeJumpCourseId = courseIdWithActiveJump();
+      selectedCourseId.value = activeJumpCourseId ?? courseIdWithLatestJump();
+      if (activeJumpCourseId) {
+        switchTab('parcours');
+      } else if ((divisionStore.division?.kangourou_sessions ?? []).some((session) => session.status === 'active')) {
+        switchTab('sessions');
       }
+      applyRequestedTab();
+    } else {
+      applyRequestedTab();
     }
-    selectedCourseId.value = bestCourseId;
+  }
+
+  if (route.query.tab != null || route.query.course != null) {
+    router.replace({ name: 'DivisionDetails', params: { id: divisionId.value } });
   }
 
   // Pre-load session questions for expired sessions with analysis
@@ -1906,29 +1972,6 @@ onMounted(async () => {
   // Subscribe to the active jump's channel if one exists
   if (activeCourseActiveJump.value?.id) {
     subscribeToActiveJump(activeCourseActiveJump.value.id);
-  }
-
-  // Auto-focus tabs based on active jumps/sessions
-  if (isTeacher.value) {
-    // Check for active jumps first
-    let hasActiveJump = false;
-    for (const course of courseStore.courses) {
-      const activeJump = course.jumps?.find(j => j.status === 'active' || j.status === 'expiring');
-      if (activeJump) {
-        selectedCourseId.value = course.id;
-        switchTab('parcours');
-        hasActiveJump = true;
-        break;
-      }
-    }
-
-    // If no active jump, check for active sessions
-    if (!hasActiveJump) {
-      const hasActiveSession = (divisionStore.division?.kangourou_sessions ?? []).some(s => s.status === 'active');
-      if (hasActiveSession) {
-        switchTab('sessions');
-      }
-    }
   }
 });
 
@@ -2329,6 +2372,104 @@ function getSessionAnalysisData(session) {
 async function toggleReviewedForSession(questionId, session) {
   analysisModalSession.value = session;
   await toggleReviewed(questionId);
+}
+
+function courseIdWithLatestJump() {
+  let bestCourseId = courseStore.courses[0].id;
+  let bestJumpId = -1;
+  for (const course of courseStore.courses) {
+    for (const jump of course.jumps ?? []) {
+      if (jump.id > bestJumpId) {
+        bestJumpId = jump.id;
+        bestCourseId = course.id;
+      }
+    }
+  }
+  return bestCourseId;
+}
+
+function courseIdWithActiveJump() {
+  for (const course of courseStore.courses) {
+    const activeJump = (course.jumps ?? []).find((jump) => jump.status === 'active' || jump.status === 'expiring');
+    if (activeJump) {
+      return course.id;
+    }
+  }
+  return null;
+}
+
+function applyRequestedTab() {
+  const tab = route.query.tab;
+  if (tab === 'eleves' || tab === 'sessions' || tab === 'parcours') {
+    switchTab(tab);
+  }
+}
+
+function rememberCourseJumps(courseId, jumps) {
+  const index = courseStore.courses.findIndex((course) => course.id === courseId);
+  if (index === -1) {
+    return;
+  }
+  courseStore.courses[index] = { ...courseStore.courses[index], jumps };
+}
+
+function openArchiveCourseConfirm() {
+  courseStore.error = null;
+  showArchiveCourseConfirm.value = true;
+}
+
+function openDeleteCourseConfirm() {
+  courseStore.error = null;
+  showDeleteCourseConfirm.value = true;
+}
+
+async function handleArchiveCourse() {
+  const courseId = selectedCourseData.value?.course?.id;
+  if (!courseId) {
+    return;
+  }
+  const jumps = courseStore.courses.find((course) => course.id === courseId)?.jumps;
+  try {
+    await courseStore.updateCourse(courseId, { archived: true });
+    rememberCourseJumps(courseId, jumps);
+    showArchiveCourseConfirm.value = false;
+    await loadCourseDetails();
+  } catch {
+    // The confirm stays open and shows courseStore.error.
+  }
+}
+
+async function handleUnarchiveCourse() {
+  const courseId = selectedCourseData.value?.course?.id;
+  if (!courseId) {
+    return;
+  }
+  const jumps = courseStore.courses.find((course) => course.id === courseId)?.jumps;
+  try {
+    await courseStore.updateCourse(courseId, { archived: false });
+    rememberCourseJumps(courseId, jumps);
+    await loadCourseDetails();
+  } catch {
+    // courseStore.error is set by the store.
+  }
+}
+
+async function handleDeleteCourse() {
+  const courseId = selectedCourseData.value?.course?.id;
+  if (!courseId) {
+    return;
+  }
+  try {
+    await courseStore.deleteCourse(courseId);
+    showDeleteCourseConfirm.value = false;
+    selectedCourseData.value = null;
+    selectedCourseId.value = null;
+    if (courseStore.courses.length) {
+      selectedCourseId.value = courseIdWithLatestJump();
+    }
+  } catch {
+    // The confirm stays open and shows courseStore.error.
+  }
 }
 
 // Parcours tab — course details
